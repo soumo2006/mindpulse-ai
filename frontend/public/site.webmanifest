@@ -1,0 +1,21 @@
+{
+  "id": "/",
+  "name": "MindPulse AI — Student & Developer Wellness",
+  "short_name": "MindPulse",
+  "description": "A thoughtful burnout check-in and AI-powered wellness guide.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait-primary",
+  "background_color": "#0b1120",
+  "theme_color": "#0b1120",
+  "icons": [
+    {
+      "src": "/mindpulse-mark.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
