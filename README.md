@@ -24,7 +24,7 @@ MindPulse AI combines a machine-learning risk estimate with warm, actionable wel
 
 MindPulse AI turns a short wellbeing check-in into a personal, easy-to-understand report:
 
-1. **Assess** age, education, profession, academic pressure, financial stress, workload, satisfaction, sleep, and diet.
+1. **Assess** profile, role-specific academic or work factors, lifestyle, and optional personal context.
 2. **Predict** a burnout probability using a serialized XGBoost pipeline.
 3. **Explain** the result as a **Low**, **Moderate**, or **High** risk signal.
 4. **Guide** the user through an AI-generated wellness plan delivered with real-time streaming.
@@ -33,7 +33,9 @@ The experience is designed for reflection, not diagnosis. Every result includes 
 
 ## 🚀 Features
 
-- **Personalized burnout assessment** across nine wellbeing and lifestyle inputs
+- **Role-aware assessment** — students see academic pressure, CGPA, and study satisfaction; professionals see work pressure and job satisfaction
+- **Model-aligned inputs** for all features expected by the bundled XGBoost artifact
+- **Optional sensitive inputs** for gender, suicidal-thought history, and family mental-health history, with “Prefer not to say” treated as unknown
 - **Three-level risk display** — Low, Moderate, or High
 - **Streaming AI guidance** powered by Groq's `openai/gpt-oss-120b` model
 - **Instant report sections** for sleep, workload, nutrition, precautions, and quick recommendations
@@ -41,6 +43,7 @@ The experience is designed for reflection, not diagnosis. Every result includes 
 - **PDF and Markdown exports** for keeping or sharing a check-in
 - **Light and dark themes** with a responsive desktop/mobile interface
 - **Tele-MANAS support guidance** for users who need additional help
+- **Sensitive-data safeguards** — optional sensitive answers are used only by the prediction API, not sent to Groq or stored in reports
 - **One-click request API** with CORS support and Pydantic input validation
 - **Health endpoint** for readiness monitoring
 
@@ -167,11 +170,17 @@ curl -N http://127.0.0.1:8000/predict-stream \
     "degree": "B.Tech",
     "profession": "Student",
     "academic_pressure": 4,
+    "work_pressure": 0,
+    "cgpa": 8.2,
     "financial_stress": 3,
     "work_study_hours": 9,
     "study_satisfaction": 2,
+    "job_satisfaction": 0,
     "sleep_duration": "5-6 hours",
-    "dietary_habits": "Moderate"
+    "dietary_habits": "Moderate",
+    "gender": "Prefer not to say",
+    "suicidal_thoughts": "Prefer not to say",
+    "family_history_mental_illness": "Prefer not to say"
   }'
 ```
 
@@ -192,14 +201,22 @@ data: [DONE]
 | `age` | Integer from 16 to 100 |
 | `degree` | Degree categories including B.Tech, BCA, MBA, MSc, PhD, and Others |
 | `profession` | Student, developer-adjacent roles, healthcare, education, business, and other supported professions |
-| `academic_pressure` | 1–5 |
+| `academic_pressure` | 1–5 for students; `0` for non-students |
+| `work_pressure` | 1–5 for non-students; `0` for students |
+| `cgpa` | 0–10 for students; `0` for non-students |
 | `financial_stress` | 1–5 |
 | `work_study_hours` | 0–16 hours per day |
-| `study_satisfaction` | 1–5 |
+| `study_satisfaction` | 1–5 for students; `0` for non-students |
+| `job_satisfaction` | 1–5 for non-students; `0` for students |
 | `sleep_duration` | Less than 5 hours, 5–6 hours, 7–8 hours, More than 8 hours, or Others |
 | `dietary_habits` | Healthy, Moderate, Unhealthy, or Others |
+| `gender` | Female, Male, Another identity, or Prefer not to say; unrepresented choices are encoded as unknown |
+| `suicidal_thoughts` | Yes, No, or Prefer not to say |
+| `family_history_mental_illness` | Yes, No, or Prefer not to say |
 
-The API rejects values outside the declared Pydantic ranges and returns a controlled server error if prediction or AI generation fails.
+For students, `academic_pressure`, `CGPA`, and `study_satisfaction` are used while work pressure and job satisfaction are set to zero. For other professions, work pressure and job satisfaction are used while student-only features are zeroed. The API validates this role-specific contract. Sensitive questions are optional; “Prefer not to say” is encoded as unknown (all category indicators unset), not as “No.” Sensitive answers are excluded from AI prompts and saved/downloaded reports.
+
+Risk estimates are not guaranteed to be accurate or “perfect”; model performance depends on training data quality, representativeness, and validation.
 
 ## ☁️ Deployment
 
@@ -230,11 +247,14 @@ Set `VITE_API_URL` to the public FastAPI base URL, for example:
 VITE_API_URL=https://your-mindpulse-api.onrender.com
 ```
 
+If `VITE_API_URL` is not set, production builds use `https://mindpulse-api.onrender.com` by default. Local development uses `http://127.0.0.1:8000`; keep the FastAPI backend running while using the app locally.
+
 ## 🔐 Privacy
 
 - Assessment data is sent to the configured backend to generate a prediction and wellness response.
-- Groq receives the assessment metrics needed to create the personalized plan.
+- Groq receives only the non-sensitive metrics used to create the personalized plan. Gender, suicidal-thought history, and family mental-health history are not sent to Groq.
 - Saved reports are stored only in the user's browser.
+- Sensitive answers are not included in local reports or report downloads.
 - Users can delete saved reports from **My reports** or through browser storage controls.
 - The app does not currently provide authentication or server-side report storage.
 

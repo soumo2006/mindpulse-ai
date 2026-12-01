@@ -13,7 +13,7 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from backend.Depression_Suggestion import stream_suggestion
 
@@ -40,18 +40,65 @@ SleepDuration = Literal[
     "Less than 5 hours", "5-6 hours", "7-8 hours", "More than 8 hours", "Others",
 ]
 DietaryHabits = Literal["Healthy", "Moderate", "Unhealthy", "Others"]
+Gender = Literal["Female", "Male", "Another identity", "Prefer not to say"]
+SensitiveAnswer = Literal["Yes", "No", "Prefer not to say"]
 
 
 class PredictionInput(BaseModel):
     age: int = Field(ge=16, le=100)
     degree: Degree
     profession: Profession
-    academic_pressure: int = Field(ge=1, le=5)
+    academic_pressure: int = Field(ge=0, le=5)
+    work_pressure: int = Field(ge=0, le=5)
+    cgpa: float = Field(ge=0, le=10, allow_inf_nan=False)
     financial_stress: int = Field(ge=1, le=5)
     work_study_hours: float = Field(ge=0, le=16, allow_inf_nan=False)
-    study_satisfaction: int = Field(ge=1, le=5)
+    study_satisfaction: int = Field(ge=0, le=5)
+    job_satisfaction: int = Field(ge=0, le=5)
     sleep_duration: SleepDuration
     dietary_habits: DietaryHabits
+    gender: Gender
+    suicidal_thoughts: SensitiveAnswer
+    family_history_mental_illness: SensitiveAnswer
+
+    @model_validator(mode="after")
+    def validate_role_specific_inputs(self) -> "PredictionInput":
+        if self.profession == "Student":
+            if self.academic_pressure == 0 or self.study_satisfaction == 0:
+                raise ValueError("Students must provide academic pressure and study satisfaction.")
+            if self.work_pressure != 0 or self.job_satisfaction != 0:
+                raise ValueError("Work pressure and job satisfaction must be zero for students.")
+        else:
+            if self.work_pressure == 0 or self.job_satisfaction == 0:
+                raise ValueError("Professionals must provide work pressure and job satisfaction.")
+            if self.academic_pressure != 0 or self.study_satisfaction != 0 or self.cgpa != 0:
+                raise ValueError("Academic pressure, CGPA, and study satisfaction must be zero for non-students.")
+        return self
+
+
+def build_model_features(payload: PredictionInput, feature_columns: list[str]) -> pd.DataFrame:
+    record = pd.DataFrame(
+        [
+            {
+                "Age": payload.age,
+                "Degree": payload.degree,
+                "Profession": payload.profession,
+                "Academic Pressure": payload.academic_pressure,
+                "Work Pressure": payload.work_pressure,
+                "CGPA": payload.cgpa,
+                "Financial Stress": payload.financial_stress,
+                "Work/Study Hours": payload.work_study_hours,
+                "Study Satisfaction": payload.study_satisfaction,
+                "Job Satisfaction": payload.job_satisfaction,
+                "Sleep Duration": payload.sleep_duration,
+                "Dietary Habits": payload.dietary_habits,
+                "Gender": payload.gender,
+                "Have you ever had suicidal thoughts ?": payload.suicidal_thoughts,
+                "Family History of Mental Illness": payload.family_history_mental_illness,
+            }
+        ]
+    )
+    return pd.get_dummies(record).reindex(columns=feature_columns, fill_value=0)
 
 
 @asynccontextmanager
@@ -94,24 +141,7 @@ def health() -> dict[str, bool | str]:
 @app.post("/predict-stream")
 def predict_stream(payload: PredictionInput) -> StreamingResponse:
     try:
-        record = pd.DataFrame(
-            [
-                {
-                    "Age": payload.age,
-                    "Degree": payload.degree,
-                    "Profession": payload.profession,
-                    "Academic Pressure": payload.academic_pressure,
-                    "Financial Stress": payload.financial_stress,
-                    "Work/Study Hours": payload.work_study_hours,
-                    "Study Satisfaction": payload.study_satisfaction,
-                    "Sleep Duration": payload.sleep_duration,
-                    "Dietary Habits": payload.dietary_habits,
-                }
-            ]
-        )
-        features = pd.get_dummies(record)
-        feature_columns = app.state.feature_columns
-        aligned = features.reindex(columns=feature_columns, fill_value=0)
+        aligned = build_model_features(payload, app.state.feature_columns)
 
         if app.state.scaler is not None:
             aligned = app.state.scaler.transform(aligned)
@@ -133,9 +163,12 @@ def predict_stream(payload: PredictionInput) -> StreamingResponse:
                 profession=payload.profession,
                 probability=probability,
                 academic_pressure=payload.academic_pressure,
+                work_pressure=payload.work_pressure,
+                cgpa=payload.cgpa,
                 financial_stress=payload.financial_stress,
                 work_study_hours=payload.work_study_hours,
                 study_satisfaction=payload.study_satisfaction,
+                job_satisfaction=payload.job_satisfaction,
                 sleep_duration=payload.sleep_duration,
                 dietary_habits=payload.dietary_habits,
             ):

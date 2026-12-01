@@ -106,6 +106,12 @@ h1,h2,h3,p { margin-top:0; }
 .step-count i { color:var(--faint); font-style:normal;font-size:10px;font-weight:500; }
 .privacy-note { display:flex; align-items:flex-start; gap:8px; margin:17px 0 20px; padding:10px 11px; border:1px solid rgba(110,231,183,.1); background:rgba(16,185,129,.045); border-radius:9px; color:var(--muted); font-size:10px; line-height:1.5; }
 .privacy-note svg { flex:none;color:#68dcae; }
+.cgpa-field { max-width:calc(50% - 9px);margin-top:14px; }
+.sensitive-section { padding-top:2px; }
+.sensitive-note { margin:0 0 12px;color:var(--muted);font-size:9px;line-height:1.6; }
+.safety-notice { display:flex;flex-direction:column;gap:4px;margin-top:12px;padding:11px 12px;border:1px solid rgba(251,113,133,.25);border-radius:9px;background:rgba(190,24,93,.1);color:var(--muted);font-size:9px;line-height:1.55; }
+.safety-notice strong { color:#fda4af;font-size:10px; }
+.safety-notice a { color:#fda4af;font-weight:700; }
 .form-section { margin:0 0 19px; }
 .section-title { display:flex; align-items:center; gap:9px; margin-bottom:13px; }
 .section-icon { width:27px;height:27px; flex:none;border-radius:8px; display:grid;place-items:center;color:#79e1ba;background:rgba(16,185,129,.1);border:1px solid rgba(110,231,183,.1); }
@@ -259,6 +265,7 @@ h1,h2,h3,p { margin-top:0; }
   .hero-points { font-size:9px;gap:13px; }
   .dashboard-grid { gap:13px; }
   .assessment-panel { padding:19px 16px 15px; }
+  .cgpa-field { max-width:100%; }
   .diagnostics-column { display:flex; }
   .diagnostics-panel { padding:19px 17px 14px; }
   .report-panel { min-height:390px;padding:18px 16px 13px; }

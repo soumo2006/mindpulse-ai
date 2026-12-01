@@ -32,18 +32,34 @@ import {
 } from "lucide-react";
 import "./style.css";
 
-const API_BASE_URL = (import.meta.env.VITE_API_URL || "http://127.0.0.1:8000").replace(/\/+$/, "");
+const API_BASE_URL = (
+  import.meta.env.VITE_API_URL
+  || (import.meta.env.PROD ? "https://mindpulse-api.onrender.com" : "http://127.0.0.1:8000")
+).replace(/\/+$/, "");
+
+function getApiConnectionError(error) {
+  if (error instanceof TypeError && /fetch/i.test(error.message)) {
+    return `Could not connect to the MindPulse API at ${API_BASE_URL}. For local development, start the backend with "uvicorn backend.main:app --reload".`;
+  }
+  return error instanceof Error ? error.message : "The wellness API request failed. Please try again.";
+}
 
 const initialForm = {
   age: 21,
   degree: "B.Tech",
   profession: "Student",
   academic_pressure: 3,
+  work_pressure: 0,
+  cgpa: "",
   financial_stress: 3,
   work_study_hours: 7,
   study_satisfaction: 3,
+  job_satisfaction: 0,
   sleep_duration: "7-8 hours",
   dietary_habits: "Moderate",
+  gender: "Prefer not to say",
+  suicidal_thoughts: "Prefer not to say",
+  family_history_mental_illness: "Prefer not to say",
 };
 
 const degrees = [
@@ -60,6 +76,8 @@ const sleepOptions = [
   "Less than 5 hours", "5-6 hours", "7-8 hours", "More than 8 hours", "Others",
 ];
 const dietOptions = ["Healthy", "Moderate", "Unhealthy", "Others"];
+const genderOptions = ["Prefer not to say", "Female", "Male", "Another identity"];
+const sensitiveAnswerOptions = ["Prefer not to say", "Yes", "No"];
 const sections = [
   "Burnout Risk Analysis",
   "Sleep & Recovery Routine",
@@ -93,10 +111,13 @@ function downloadReportText(report) {
     `Risk signal: ${report.riskLevel} (${Math.round(report.probability * 100)}%)`,
     `Profile: age ${report.profile.age}, ${report.profile.degree}, ${report.profile.profession}`,
     ...(metrics ? [
-      `Academic pressure: ${metrics.academic_pressure}/5`,
+      ...(metrics.academic_pressure > 0 ? [`Academic pressure: ${metrics.academic_pressure}/5`] : []),
+      ...(metrics.work_pressure > 0 ? [`Work pressure: ${metrics.work_pressure}/5`] : []),
+      ...(metrics.profession === "Student" ? [`CGPA: ${metrics.cgpa}/10`] : []),
       `Financial stress: ${metrics.financial_stress}/5`,
       `Work / study hours: ${metrics.work_study_hours} hrs/day`,
-      `Study satisfaction: ${metrics.study_satisfaction}/5`,
+      ...(metrics.study_satisfaction > 0 ? [`Study satisfaction: ${metrics.study_satisfaction}/5`] : []),
+      ...(metrics.job_satisfaction > 0 ? [`Job satisfaction: ${metrics.job_satisfaction}/5`] : []),
       `Sleep: ${metrics.sleep_duration}`,
       `Dietary habits: ${metrics.dietary_habits}`,
     ] : []),
@@ -158,7 +179,18 @@ async function downloadReportPdf(report) {
   writeParagraph(`${report.profile.degree} · ${report.profile.profession} · Age ${report.profile.age}`, { size: 10, bold: true, color: [35, 48, 69], gap: 2 });
   if (report.metrics) {
     const metrics = report.metrics;
-    writeParagraph(`Academic pressure ${metrics.academic_pressure}/5  ·  Financial stress ${metrics.financial_stress}/5  ·  Work/study ${metrics.work_study_hours} hrs/day  ·  Satisfaction ${metrics.study_satisfaction}/5  ·  Sleep ${metrics.sleep_duration}  ·  Diet ${metrics.dietary_habits}`, { size: 8, color: [95, 106, 123], gap: 5 });
+    const visibleMetrics = [
+      metrics.academic_pressure > 0 && `Academic pressure ${metrics.academic_pressure}/5`,
+      metrics.work_pressure > 0 && `Work pressure ${metrics.work_pressure}/5`,
+      metrics.profession === "Student" && `CGPA ${metrics.cgpa}/10`,
+      `Financial stress ${metrics.financial_stress}/5`,
+      `Work/study ${metrics.work_study_hours} hrs/day`,
+      metrics.study_satisfaction > 0 && `Study satisfaction ${metrics.study_satisfaction}/5`,
+      metrics.job_satisfaction > 0 && `Job satisfaction ${metrics.job_satisfaction}/5`,
+      `Sleep ${metrics.sleep_duration}`,
+      `Diet ${metrics.dietary_habits}`,
+    ].filter(Boolean);
+    writeParagraph(visibleMetrics.join("  ·  "), { size: 8, color: [95, 106, 123], gap: 5 });
   }
   writeParagraph(`Estimated burnout risk: ${report.riskLevel} (${Math.round(report.probability * 100)}%). This score is a wellbeing awareness signal, not a diagnosis.`, { size: 10, bold: true, color: riskColor, gap: 8 });
 
@@ -323,6 +355,25 @@ function App() {
   }, []);
 
   const update = (key, value) => setForm((current) => ({ ...current, [key]: value }));
+  const updateProfession = (profession) => setForm((current) => profession === "Student"
+    ? {
+      ...current,
+      profession,
+      work_pressure: 0,
+      job_satisfaction: 0,
+      academic_pressure: current.academic_pressure || 3,
+      study_satisfaction: current.study_satisfaction || 3,
+      cgpa: current.profession === "Student" ? current.cgpa : "",
+    }
+    : {
+      ...current,
+      profession,
+      academic_pressure: 0,
+      study_satisfaction: 0,
+      cgpa: 0,
+      work_pressure: current.work_pressure || 3,
+      job_satisfaction: current.job_satisfaction || 3,
+    });
   const reset = () => {
     activeRequest.current?.abort();
     activeRequest.current = null;
@@ -341,6 +392,7 @@ function App() {
       financial_stress: 4,
       work_study_hours: 12,
       study_satisfaction: 1,
+      cgpa: 6.5,
       sleep_duration: "Less than 5 hours",
       dietary_habits: "Unhealthy",
     };
@@ -372,7 +424,11 @@ function App() {
       const response = await fetch(`${API_BASE_URL}/predict-stream`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
-        body: JSON.stringify({ ...input, age: Number(input.age) }),
+        body: JSON.stringify({
+          ...input,
+          age: Number(input.age),
+          cgpa: input.profession === "Student" ? Number(input.cgpa) : 0,
+        }),
         signal: controller.signal,
       });
       if (!response.ok) {
@@ -421,10 +477,14 @@ function App() {
           riskLevel: prediction.risk_level,
           profile: { age: Number(input.age), degree: input.degree, profession: input.profession },
           metrics: {
+            profession: input.profession,
             academic_pressure: input.academic_pressure,
+            work_pressure: input.work_pressure,
+            cgpa: input.profession === "Student" ? Number(input.cgpa) : 0,
             financial_stress: input.financial_stress,
             work_study_hours: input.work_study_hours,
             study_satisfaction: input.study_satisfaction,
+            job_satisfaction: input.job_satisfaction,
             sleep_duration: input.sleep_duration,
             dietary_habits: input.dietary_habits,
           },
@@ -445,7 +505,7 @@ function App() {
       }
     } catch (requestError) {
       if (requestError instanceof Error && requestError.name !== "AbortError") {
-        setError(requestError.message);
+        setError(getApiConnectionError(requestError));
       }
     } finally {
       if (activeRequest.current === controller) {
@@ -529,7 +589,7 @@ function App() {
               <div className="landing-copy">
                 <span className="landing-eyebrow"><span className="eyebrow-line" /> A KINDER CHECK-IN STARTS HERE</span>
                 <h1>It’s okay to not<br />have it <span>all figured out.</span></h1>
-                <p>A private, thoughtful check-in for students and developers. Understand your burnout signals, then get small, human steps to help you find your balance.</p>
+                <p>A private, thoughtful check-in for students and professionals. Understand your burnout signals, then get small, human steps to help you find your balance.</p>
                 <div className="landing-actions">
                   <button className="primary-button landing-cta" onClick={openAssessment}><Sparkles size={17} /> Start your check-in <ArrowRight size={17} /></button>
                   <span className="landing-duration"><Clock3 size={14} /> About 2 minutes · No account</span>
@@ -686,25 +746,40 @@ function App() {
               <div><span className="panel-kicker">YOUR CHECK-IN</span><h2>Assessment studio</h2></div>
               <span className="step-count">01 <i>/ 02</i></span>
             </div>
-            <div className="privacy-note"><ShieldCheck size={15} /><span>Your check-in is sent to the configured AI provider. Your report is saved only in this browser and can be removed from My reports.</span></div>
+            <div className="privacy-note"><ShieldCheck size={15} /><span>Check-in details are sent to the configured prediction API; selected non-sensitive details are used for AI guidance. Reports are saved in this browser only. Sensitive answers are excluded from AI guidance and saved reports.</span></div>
 
             <div className="form-section">
               <div className="section-title"><span className="section-icon"><Brain size={15} /></span><div><h3>Your profile</h3><p>A little context helps personalize your check-in.</p></div></div>
               <div className="profile-grid">
                 <label className="text-field age-field"><span>Age</span><input type="number" min="16" max="100" value={form.age} onChange={(event) => update("age", event.target.value)} required /></label>
                 <SelectField label="Degree / education" value={form.degree} options={degrees} onChange={(value) => update("degree", value)} />
-                <SelectField label="Current role" value={form.profession} options={professions} onChange={(value) => update("profession", value)} />
+                <SelectField label="Current role" value={form.profession} options={professions} onChange={updateProfession} />
               </div>
             </div>
 
             <div className="form-section">
               <div className="section-title"><span className="section-icon icon-lilac"><Activity size={15} /></span><div><h3>Stress & workload</h3><p>No right answers. Just what feels true for you.</p></div></div>
               <div className="sliders-grid">
-                <RangeField label="Academic pressure" value={form.academic_pressure} min={1} max={5} onChange={(value) => update("academic_pressure", value)} tone="rose" />
+                {form.profession === "Student" ? (
+                  <>
+                    <RangeField label="Academic pressure" value={form.academic_pressure} min={1} max={5} onChange={(value) => update("academic_pressure", value)} tone="rose" />
+                    <RangeField label="Study satisfaction" value={form.study_satisfaction} min={1} max={5} onChange={(value) => update("study_satisfaction", value)} tone="mint" />
+                  </>
+                ) : (
+                  <>
+                    <RangeField label="Work pressure" value={form.work_pressure} min={1} max={5} onChange={(value) => update("work_pressure", value)} tone="rose" />
+                    <RangeField label="Job satisfaction" value={form.job_satisfaction} min={1} max={5} onChange={(value) => update("job_satisfaction", value)} tone="mint" />
+                  </>
+                )}
                 <RangeField label="Financial stress" value={form.financial_stress} min={1} max={5} onChange={(value) => update("financial_stress", value)} tone="amber" />
-                <RangeField label="Study satisfaction" value={form.study_satisfaction} min={1} max={5} onChange={(value) => update("study_satisfaction", value)} tone="mint" />
                 <RangeField label="Work / study hours" value={form.work_study_hours} min={0} max={16} onChange={(value) => update("work_study_hours", value)} suffix="hrs" tone="blue" />
               </div>
+              {form.profession === "Student" && (
+                <label className="text-field cgpa-field">
+                  <span>CGPA (0–10)</span>
+                  <input type="number" min="0" max="10" step="0.01" value={form.cgpa} onChange={(event) => update("cgpa", event.target.value)} required />
+                </label>
+              )}
             </div>
 
             <div className="form-section lifestyle-section">
@@ -713,6 +788,22 @@ function App() {
                 <SelectField label="Sleep duration" value={form.sleep_duration} options={sleepOptions} onChange={(value) => update("sleep_duration", value)} />
                 <SelectField label="Dietary habits" value={form.dietary_habits} options={dietOptions} onChange={(value) => update("dietary_habits", value)} />
               </div>
+            </div>
+
+            <div className="form-section sensitive-section">
+              <div className="section-title"><span className="section-icon icon-lilac"><ShieldCheck size={15} /></span><div><h3>Optional personal context</h3><p>Skip any question you do not want to answer.</p></div></div>
+              <p className="sensitive-note">These answers are sensitive. They are used only by the prediction API, are not sent to the AI guidance provider, and are not included in saved or downloaded reports. “Prefer not to say” is treated as unknown, not as “No.”</p>
+              <div className="profile-grid">
+                <SelectField label="Gender (optional)" value={form.gender} options={genderOptions} onChange={(value) => update("gender", value)} />
+                <SelectField label="Have you ever had thoughts of suicide? (optional)" value={form.suicidal_thoughts} options={sensitiveAnswerOptions} onChange={(value) => update("suicidal_thoughts", value)} />
+                <SelectField label="Family history of mental illness? (optional)" value={form.family_history_mental_illness} options={sensitiveAnswerOptions} onChange={(value) => update("family_history_mental_illness", value)} />
+              </div>
+              {form.suicidal_thoughts === "Yes" && (
+                <div className="safety-notice" role="status">
+                  <strong>You deserve support.</strong>
+                  <span>If these thoughts are happening now or you may be in immediate danger, contact local emergency services or someone you trust. In India, call Tele-MANAS at <a href="tel:14416">14416</a> for mental-health support.</span>
+                </div>
+              )}
             </div>
 
             {error && <div className="error-message" role="alert"><CircleHelp size={15} />{error}</div>}

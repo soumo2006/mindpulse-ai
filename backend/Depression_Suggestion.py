@@ -12,19 +12,28 @@ def build_prompt(
     profession: str,
     probability: float,
     academic_pressure: int,
+    work_pressure: int,
+    cgpa: float,
     financial_stress: int,
     work_study_hours: float,
     study_satisfaction: int,
+    job_satisfaction: int,
     sleep_duration: str,
     dietary_habits: str,
 ) -> str:
     risk_level = "High" if probability > 0.70 else "Moderate" if probability >= 0.35 else "Low"
+    is_student = profession == "Student"
+    academic_pressure_text = f"{academic_pressure}/5" if is_student else "Not applicable"
+    work_pressure_text = f"{work_pressure}/5" if not is_student else "Not applicable"
+    cgpa_text = f"{cgpa}/10" if is_student else "Not applicable"
+    study_satisfaction_text = f"{study_satisfaction}/5" if is_student else "Not applicable"
+    job_satisfaction_text = f"{job_satisfaction}/5" if not is_student else "Not applicable"
     return f"""
 ### i) Role
-You are a warm, empathetic student and developer wellness advisor for India. Your domain is early-warning burnout prevention, healthy academic routines, and stress management.
+You are a warm, empathetic student and workplace wellness advisor for India. Your domain is early-warning burnout prevention, healthy academic and work routines, and stress management.
 
 ### ii) Task
-Analyze the student/developer profile and XGBoost ML burnout risk prediction below, identify their primary stress triggers, and generate personalized, actionable wellness advice.
+Analyze the student or professional profile and XGBoost burnout-risk estimate below. Describe possible pressure patterns without claiming causes, then provide personalized, actionable wellness advice.
 
 ### iii) Constraints (Boundaries)
 - Keep the advice practical, empathetic, and strictly non-clinical (do not diagnose medical conditions).
@@ -74,10 +83,13 @@ If the input values are invalid, missing, out of range (e.g., negative hours or 
 - Degree / Profession: {degree} ({profession})
 - Burnout Risk Probability: {probability:.1%}
 - Risk Level: {risk_level}
-- Academic Pressure: {academic_pressure}/5
+- Academic Pressure: {academic_pressure_text}
+- Work Pressure: {work_pressure_text}
+- CGPA: {cgpa_text}
 - Financial Stress: {financial_stress}/5
 - Study / Work Hours: {work_study_hours} hrs/day
-- Study Satisfaction: {study_satisfaction}/5
+- Study Satisfaction: {study_satisfaction_text}
+- Job Satisfaction: {job_satisfaction_text}
 - Sleep Duration: {sleep_duration}
 - Dietary Habits: {dietary_habits}
 """
@@ -89,9 +101,12 @@ def stream_suggestion(
     profession: str,
     probability: float,
     academic_pressure: int,
+    work_pressure: int,
+    cgpa: float,
     financial_stress: int,
     work_study_hours: float,
     study_satisfaction: int,
+    job_satisfaction: int,
     sleep_duration: str,
     dietary_habits: str,
 ) -> Iterator[str]:
@@ -100,15 +115,16 @@ def stream_suggestion(
         raise RuntimeError("GROQ_API_KEY is missing from the backend environment.")
 
     prompt = build_prompt(
-        age, degree, profession, probability, academic_pressure, financial_stress,
-        work_study_hours, study_satisfaction, sleep_duration, dietary_habits,
+        age, degree, profession, probability, academic_pressure, work_pressure,
+        cgpa, financial_stress, work_study_hours, study_satisfaction,
+        job_satisfaction, sleep_duration, dietary_habits,
     )
     completion = Groq(api_key=api_key).chat.completions.create(
         model="openai/gpt-oss-120b",
         messages=[
             {
                 "role": "system",
-                "content": "You are a warm, empathetic student and developer wellness advisor for India.",
+                "content": "You are a warm, empathetic student and workplace wellness advisor for India.",
             },
             {"role": "user", "content": prompt},
         ],
